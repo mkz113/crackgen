@@ -12,25 +12,35 @@ LEVELS = {
     "1": "lvl1_strcmp.c",   # script kiddie: plain strcmp
     "2": "lvl2_xor.c",      # easy: single-byte XOR
     "3": "lvl3_num.c",      # easy+: number XOR mask
-    "4": "lvl4_roll.c",
+    "4": "lvl4_roll.c",     # medium: rolling XOR (key + i)
     "5": "lvl5_hard.c",     # hard: anti-debug + split key
+    "6": "lvl6_strings.c",  # hard+: all strings encrypted
+    "7": "lvl7_hash.c",     # hard+: one-way hash → brute-force or patch
+    "8": "lvl8_patch.c",    # patch me: no password exists
 }
 
-def rand_word(n=8):
-    return "".join(random.choice(string.ascii_lowercase + string.digits) for _ in range(n))
+def rand_word(n=8, chars=string.ascii_lowercase + string.digits):
+    return "".join(random.choice(chars) for _ in range(n))
 
-def xor_enc(pw, key):
+def xor_enc(s, key):
     # "ab", key 0x5a → "0x3b,0x38"
-    return ",".join(f"0x{ord(c) ^ key:02x}" for c in pw)
+    return ",".join(f"0x{ord(c) ^ key:02x}" for c in s)
 
-def roll_enc(pw, key):
-    return ",".join(f"0x{ord(c) ^ ((key + i) & 0xff):02x}" for i, c in enumerate(pw))
+def roll_enc(s, key):
+    # & 0xff keeps 1 byte, same as (unsigned char) in C
+    return ",".join(f"0x{ord(c) ^ ((key + i) & 0xff):02x}" for i, c in enumerate(s))
 
 def add_enc(s, add):
     return ",".join(f"0x{(ord(c) + add) & 0xff:02x}" for c in s)
 
+def djb2(s):
+    # same hash as in lvl7_hash.c; & 0xffffffff = 32-bit overflow like uint32_t
+    h = 5381
+    for c in s:
+        h = (h * 33 + ord(c)) & 0xffffffff
+    return h
+
 def render(src, values):
-    # replace every {{PLACEHOLDER}} with its value
     for placeholder, val in values.items():
         src = src.replace(placeholder, str(val))
     return src
@@ -38,22 +48,24 @@ def render(src, values):
 def build(level, name):
     # 1. random secrets
     pw   = rand_word()
+    pw4  = rand_word(4, string.ascii_lowercase)  # short, so lvl7 is brute-forceable
     flag = "FLAG{" + rand_word(12) + "}"
-    key  = random.randint(1, 255)          # 1-byte XOR key
-    n    = random.randint(1000, 99999)     # secret number (lvl3)
-    a    = random.randint(1, 0xffff)       # XOR mask (lvl3)
-    add  = random.randint(1, 50)
-    h = len(pw) // 2 # split point
+    key  = random.randint(1, 255)       # password XOR key
+    k2   = random.randint(1, 255)       # string-encryption key (lvl6-8)
+    n    = random.randint(1000, 99999)  # lvl3 secret number
+    a    = random.randint(1, 0xffff)    # lvl3 mask
+    add  = random.randint(1, 50)        # lvl5 second half
+    h    = len(pw) // 2                 # lvl5 split point
 
-    # 2. fill in the template (each level only uses what it needs)
+    # 2. fill in the template
     values = {
         "{{PASSWORD}}": pw, "{{FLAG}}": flag,
         "{{ENC}}": xor_enc(pw, key), "{{KEY}}": hex(key),
-        "{{A}}": hex(a), "{{B}}": hex(n ^ a),   # n ^ a = b  →  solver: b ^ a = n
+        "{{A}}": hex(a), "{{B}}": hex(n ^ a),
         "{{ENC_ROLL}}": roll_enc(pw, key),
-        "{{ENC1}}": xor_enc(pw[:h], key), # pw [:h] = first half
-        "{{ENC2}}": add_enc(pw[h:], add),   # pw[h:] = second half
-        "{{ADD}}": add,
+        "{{ENC1}}": xor_enc(pw[:h], key), "{{ENC2}}": add_enc(pw[h:], add), "{{ADD}}": add,
+        "{{EFLAG}}": xor_enc(flag, k2), "{{ENOPE}}": xor_enc("Nope.", k2), "{{K2}}": hex(k2),
+        "{{HASH}}": hex(djb2(pw4)),
     }
     src = render((TPL / LEVELS[level]).read_text(), values)
 
@@ -65,13 +77,12 @@ def build(level, name):
     c_file.unlink()
 
     # 4. save the answer separately
-    answer = n if level == "3" else pw
+    answer = {"3": n, "7": pw4, "8": "(patch the binary)"}.get(level, pw)
     (OUT / f"{name}.solution").write_text(f"answer={answer}\nflag={flag}\n")
     print(f"[+] level {level} → out/{name}")
 
 if __name__ == "__main__":
-    # usage: python3 gen.py        → all levels
-    #        python3 gen.py 2      → only level 2
+    # python3 gen.py → all levels | python3 gen.py 6 7 → only those
     chosen = sys.argv[1:] or list(LEVELS)
     for lvl in chosen:
         build(lvl, f"chall0{lvl}")
