@@ -17,17 +17,83 @@ Built as part of my RE & malware analysis learning lab.
 | 7 | hard+ | djb2 hash (one-way) | brute-forcing or patching |
 | 8 | patch me | no valid password exists | binary patching (`je` to `jne`) |
 
-## Usage
+## Setup
 
-Requirements: `python3`, `gcc` (Linux x86-64).
+### 1. Requirements
+
+A Linux x86-64 machine (Kali, Ubuntu, Debian, or WSL2 on Windows). The binaries are ELF, so they won't run natively on Windows or macOS.
 
 ```bash
-python3 gen.py          # build all levels
-python3 gen.py 4 5      # build only levels 4 and 5
-./out/chall04 <guess>
+# Debian / Ubuntu / Kali / WSL2
+sudo apt update
+sudo apt install -y git python3 gcc libc6-dev
 ```
 
-Each challenge gets a `out/challNN.solution` file. Don't open it until you're done.
+Check the install:
+
+```bash
+python3 --version   # 3.8+
+gcc --version
+```
+
+### 2. Recommended RE tools
+
+You can solve levels 1–3 with the basics. Levels 4+ are much easier with a disassembler and debugger.
+
+```bash
+sudo apt install -y binutils ltrace strace gdb xxd
+```
+
+| Tool | Used for | Install |
+|------|----------|---------|
+| `strings`, `objdump`, `readelf` | triage, disassembly | `binutils` (above) |
+| `ltrace` / `strace` | library / system calls | above |
+| `gdb` + [pwndbg](https://github.com/pwndbg/pwndbg) | debugging | `git clone https://github.com/pwndbg/pwndbg && cd pwndbg && ./setup.sh` |
+| [Ghidra](https://ghidra-sre.org/) | decompiler | `sudo apt install ghidra` (Kali) or download it (needs Java 21) |
+| [CyberChef](https://gchq.github.io/CyberChef/) | decoding XOR / hex in the browser | web |
+
+### 3. Get crackgen
+
+```bash
+git clone https://github.com/mkz113/crackgen.git
+cd crackgen
+```
+
+## Usage
+
+```bash
+python3 gen.py          # build all 8 levels into out/
+python3 gen.py 4 5      # build only levels 4 and 5
+ls out/
+./out/chall01 <guess>
+```
+
+Every run makes **new** secrets. Re-run `gen.py` any time for a fresh set.
+
+Each challenge gets an `out/challNN.solution` file with the answer and the flag. Don't open it until you're done. Tip for sharing: generate the challenges, delete the `.solution` files, and send only the binaries to a friend.
+
+Quick self-test (all levels except 8 should print a flag, and 8 should print `Nope.`):
+
+```bash
+python3 gen.py && for l in 1 2 3 4 5 6 7 8; do printf "lvl$l: "; ./out/chall0$l $(sed -n 's/answer=//p' out/chall0$l.solution) 2>/dev/null | head -1; done
+```
+
+## Rules of the game
+
+- A level is solved when the binary prints `FLAG{...}`.
+- Level 8 has no password: patch the binary. Work on a copy.
+- Level 5 detects debuggers (`gdb`, `ltrace`, `strace`) and says `Nope.` even with the right answer. Bypassing that is part of the challenge.
+- Level 7 uses a one-way hash. You can't reverse it, so brute-force it (4 lowercase letters) or patch it.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| `gcc: command not found` | `sudo apt install gcc libc6-dev` |
+| `fatal error: sys/ptrace.h` | `sudo apt install libc6-dev` |
+| `Permission denied` running a challenge | `chmod +x out/*` |
+| `cannot execute binary file` | You're not on Linux x86-64. Use a Linux VM or WSL2 |
+| lvl5 always says `Nope.` | Check `cat /proc/sys/kernel/yama/ptrace_scope`. A value of `3` blocks ptrace for everything |
 
 ## How it works
 
